@@ -1,0 +1,1314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>博物馆AR换装体验</title>
+    <style>
+        /* ==================== 全局样式重置 ==================== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: #1a0a0a;
+        }
+
+        /* ==================== 中国风配色变量 ==================== */
+        :root {
+            --primary-red: #8B0000;
+            --deep-red: #5C0A0A;
+            --gold: #D4AF37;
+            --gold-light: #F5DEB3;
+            --gold-dark: #B8860B;
+            --black: #1a0a0a;
+            --white: #FFF8F0;
+        }
+
+        /* ==================== 主容器 ==================== */
+        .app-container {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            background: linear-gradient(135deg, var(--deep-red) 0%, var(--black) 100%);
+        }
+
+        /* ==================== 顶部标题栏 ==================== */
+        .header {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 100;
+            padding: 15px 20px;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.8) 0%, transparent 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .dynasty-badge {
+            padding: 8px 30px;
+            border: 2px solid var(--gold);
+            border-radius: 25px;
+            background: linear-gradient(135deg, var(--primary-red), var(--deep-red));
+            color: var(--gold);
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+            box-shadow: 0 4px 15px rgba(212, 175, 55, 0.3);
+        }
+
+        /* ==================== 摄像头预览区域 ==================== */
+        .camera-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        #videoElement {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* 镜像 */
+        }
+
+        #canvasElement {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        /* 装饰性边框 */
+        .camera-frame {
+            position: absolute;
+            top: 60px;
+            left: 15px;
+            right: 15px;
+            bottom: 200px;
+            border: 3px solid var(--gold);
+            border-radius: 20px;
+            opacity: 0.6;
+            pointer-events: none;
+            box-shadow: inset 0 0 30px rgba(212, 175, 55, 0.2);
+        }
+
+        .camera-frame::before,
+        .camera-frame::after {
+            content: '';
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            border: 4px solid var(--gold);
+        }
+
+        .camera-frame::before {
+            top: -3px;
+            left: -3px;
+            border-right: none;
+            border-bottom: none;
+            border-radius: 20px 0 0 0;
+        }
+
+        .camera-frame::after {
+            bottom: -3px;
+            right: -3px;
+            border-left: none;
+            border-top: none;
+            border-radius: 0 0 20px 0;
+        }
+
+        /* ==================== 加载状态 ==================== */
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(26, 10, 10, 0.95);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 200;
+            transition: opacity 0.5s ease;
+        }
+
+        .loading-overlay.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .loading-spinner {
+            width: 60px;
+            height: 60px;
+            border: 4px solid var(--gold-dark);
+            border-top-color: var(--gold);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            margin-top: 20px;
+            color: var(--gold);
+            font-size: 16px;
+        }
+
+        /* ==================== 底部控制面板 ==================== */
+        .control-panel {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            z-index: 100;
+            padding: 20px;
+            padding-bottom: max(20px, env(safe-area-inset-bottom));
+            background: linear-gradient(to top, rgba(26, 10, 10, 0.98) 60%, transparent 100%);
+        }
+
+        /* 身份选择器容器 */
+        .identity-selector {
+            margin-bottom: 15px;
+        }
+
+        .selector-label {
+            color: var(--gold);
+            font-size: 14px;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+
+        /* 朝代Tab切换 */
+        .dynasty-tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+            overflow-x: auto;
+            padding-bottom: 5px;
+        }
+
+        .dynasty-tab {
+            flex: 1;
+            min-width: 80px;
+            padding: 10px 15px;
+            background: linear-gradient(135deg, var(--deep-red), var(--black));
+            border: 2px solid var(--gold-dark);
+            border-radius: 20px;
+            color: var(--gold-light);
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+
+        .dynasty-tab.active {
+            background: linear-gradient(135deg, var(--primary-red), var(--gold-dark));
+            border-color: var(--gold);
+            color: var(--gold);
+            box-shadow: 0 0 15px rgba(212, 175, 55, 0.4);
+        }
+
+        /* 身份分类滚动区域 */
+        .identity-scroll {
+            display: flex;
+            gap: 10px;
+            overflow-x: auto;
+            padding: 10px 0;
+            scroll-snap-type: x mandatory;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .identity-scroll::-webkit-scrollbar {
+            display: none;
+        }
+
+        .identity-category {
+            flex: 0 0 auto;
+            scroll-snap-align: start;
+        }
+
+        .category-title {
+            color: var(--gold);
+            font-size: 12px;
+            padding: 5px 10px;
+            background: linear-gradient(90deg, transparent, rgba(212, 175, 55, 0.2), transparent);
+            text-align: center;
+            margin-bottom: 8px;
+        }
+
+        .identity-items {
+            display: flex;
+            gap: 8px;
+            flex-wrap: nowrap;
+        }
+
+        .identity-item {
+            padding: 8px 15px;
+            background: rgba(212, 175, 55, 0.1);
+            border: 1px solid var(--gold-dark);
+            border-radius: 15px;
+            color: var(--gold-light);
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+
+        .identity-item:hover,
+        .identity-item.selected {
+            background: linear-gradient(135deg, var(--primary-red), var(--gold-dark));
+            border-color: var(--gold);
+            color: var(--gold);
+            box-shadow: 0 0 10px rgba(212, 175, 55, 0.3);
+        }
+
+        /* 拍照按钮 */
+        .capture-btn {
+            width: 80px;
+            height: 80px;
+            margin: 15px auto 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, var(--primary-red), var(--deep-red));
+            border: 4px solid var(--gold);
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 30px rgba(139, 0, 0, 0.6), 0 0 60px rgba(212, 175, 55, 0.3);
+            transition: all 0.3s ease;
+        }
+
+        .capture-btn:active {
+            transform: scale(0.95);
+            box-shadow: 0 0 20px rgba(139, 0, 0, 0.8);
+        }
+
+        .capture-btn-inner {
+            width: 60px;
+            height: 60px;
+            background: linear-gradient(135deg, var(--gold), var(--gold-dark));
+            border-radius: 50%;
+            box-shadow: inset 0 2px 5px rgba(255, 255, 255, 0.3);
+        }
+
+        /* ==================== 结果展示区域 ==================== */
+        .result-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 300;
+            background: var(--black);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .result-overlay.show {
+            display: flex;
+            animation: fadeIn 0.5s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        #resultImage {
+            width: 90%;
+            max-height: 70%;
+            object-fit: contain;
+            border: 3px solid var(--gold);
+            border-radius: 15px;
+            box-shadow: 0 0 30px rgba(212, 175, 55, 0.4);
+        }
+
+        .result-actions {
+            display: flex;
+            gap: 20px;
+            margin-top: 25px;
+        }
+
+        .result-btn {
+            padding: 15px 35px;
+            border: 2px solid var(--gold);
+            border-radius: 25px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .result-btn.save {
+            background: linear-gradient(135deg, var(--primary-red), var(--gold-dark));
+            color: var(--gold);
+        }
+
+        .result-btn.retry {
+            background: transparent;
+            color: var(--gold);
+        }
+
+        .result-btn:active {
+            transform: scale(0.95);
+        }
+
+        /* ==================== 错误提示 ==================== */
+        .error-toast {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 20px 30px;
+            background: rgba(139, 0, 0, 0.95);
+            border: 2px solid var(--gold);
+            border-radius: 15px;
+            color: var(--gold);
+            font-size: 15px;
+            z-index: 400;
+            text-align: center;
+            display: none;
+            max-width: 80%;
+        }
+
+        .error-toast.show {
+            display: block;
+            animation: shake 0.5s ease;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translate(-50%, -50%) rotate(0); }
+            25% { transform: translate(-50%, -50%) rotate(-3deg); }
+            75% { transform: translate(-50%, -50%) rotate(3deg); }
+        }
+
+        /* ==================== 提示文字 ==================== */
+        .hint-text {
+            position: absolute;
+            bottom: 220px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: var(--gold-light);
+            font-size: 14px;
+            text-align: center;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+            pointer-events: none;
+            opacity: 0.8;
+        }
+
+        /* ==================== 装饰元素 ==================== */
+        .corner-decoration {
+            position: absolute;
+            width: 60px;
+            height: 60px;
+            pointer-events: none;
+        }
+
+        .corner-decoration.top-left {
+            top: 10px;
+            left: 10px;
+            border-top: 3px solid var(--gold);
+            border-left: 3px solid var(--gold);
+            opacity: 0.5;
+        }
+
+        .corner-decoration.top-right {
+            top: 10px;
+            right: 10px;
+            border-top: 3px solid var(--gold);
+            border-right: 3px solid var(--gold);
+            opacity: 0.5;
+        }
+
+        .corner-decoration.bottom-left {
+            bottom: 200px;
+            left: 10px;
+            border-bottom: 3px solid var(--gold);
+            border-left: 3px solid var(--gold);
+            opacity: 0.5;
+        }
+
+        .corner-decoration.bottom-right {
+            bottom: 200px;
+            right: 10px;
+            border-bottom: 3px solid var(--gold);
+            border-right: 3px solid var(--gold);
+            opacity: 0.5;
+        }
+
+        /* 隐藏的视频元素（用于MediaPipe处理） */
+        #segmentationVideo {
+            position: absolute;
+            visibility: hidden;
+            width: 1px;
+            height: 1px;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <!-- 顶部标题 -->
+        <div class="header">
+            <div class="dynasty-badge" id="dynastyBadge">明代展厅</div>
+        </div>
+
+        <!-- 角落装饰 -->
+        <div class="corner-decoration top-left"></div>
+        <div class="corner-decoration top-right"></div>
+        <div class="corner-decoration bottom-left"></div>
+        <div class="corner-decoration bottom-right"></div>
+
+        <!-- 摄像头预览区域 -->
+        <div class="camera-container">
+            <video id="videoElement" playsinline autoplay></video>
+            <canvas id="canvasElement"></canvas>
+            <div class="camera-frame"></div>
+        </div>
+
+        <!-- 提示文字 -->
+        <div class="hint-text" id="hintText">请先选择身份品级</div>
+
+        <!-- 底部控制面板 -->
+        <div class="control-panel">
+            <!-- 身份选择器 -->
+            <div class="identity-selector">
+                <!-- 朝代Tab -->
+                <div class="dynasty-tabs">
+                    <button class="dynasty-tab active" data-dynasty="ming">明 制</button>
+                    <button class="dynasty-tab" data-dynasty="qing">清 制</button>
+                </div>
+                
+                <!-- 身份类别滚动区 -->
+                <div class="identity-scroll" id="identityScroll">
+                    <!-- 动态生成 -->
+                </div>
+            </div>
+
+            <!-- 拍照按钮 -->
+            <div class="capture-btn" id="captureBtn">
+                <div class="capture-btn-inner"></div>
+            </div>
+        </div>
+
+        <!-- 加载遮罩 -->
+        <div class="loading-overlay" id="loadingOverlay">
+            <div class="loading-spinner"></div>
+            <div class="loading-text" id="loadingText">正在初始化摄像头...</div>
+        </div>
+
+        <!-- 结果展示 -->
+        <div class="result-overlay" id="resultOverlay">
+            <img id="resultImage" src="" alt="合成结果">
+            <div class="result-actions">
+                <button class="result-btn save" id="saveBtn">保存照片</button>
+                <button class="result-btn retry" id="retryBtn">重新拍照</button>
+            </div>
+        </div>
+
+        <!-- 错误提示 -->
+        <div class="error-toast" id="errorToast"></div>
+
+        <!-- 隐藏的视频元素（MediaPipe处理用） -->
+        <video id="segmentationVideo" playsinline></video>
+    </div>
+
+    <!-- MediaPipe Selfie Segmentation -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+
+    <script>
+        /**
+         * =====================================================
+         * 博物馆AR换装系统 - 主逻辑
+         * =====================================================
+         */
+
+        // ==================== 全局状态 ====================
+        const state = {
+            currentDynasty: 'ming',           // 当前朝代
+            selectedIdentity: null,           // 选中的身份
+            selectedCostume: null,            // 选中的服饰图片
+            isProcessing: false,              // 是否正在处理
+            cameraStream: null,               // 摄像头流
+            segmentation: null,               // MediaPipe分割器
+            lastMask: null,                   // 上一次的分割蒙版
+            animationFrameId: null            // 动画帧ID
+        };
+
+        // ==================== 配置项（需要替换） ====================
+        const CONFIG = {
+            // 【需要替换】Coze API配置
+            COZE_API: {
+                BOT_ID: 'YOUR_BOT_ID',        // 替换为实际的BOT_ID
+                API_TOKEN: 'YOUR_API_TOKEN',  // 替换为实际的API_TOKEN
+                ENDPOINT: 'https://api.coze.cn/v1/workflow/run'
+            },
+            // MediaPipe配置
+            MEDIAPIPE: {
+                modelSelection: 1,            // 0=256x256, 1=1280x720
+                selfieMode: false
+            },
+            // 头部排除比例（蒙版上半部分的1/HEAD_EXCLUDE_RATIO不覆盖）
+            HEAD_EXCLUDE_RATIO: 6
+        };
+
+        // ==================== 身份数据 ====================
+        const IDENTITY_DATA = {
+            ming: {
+                emperor: ['皇帝', '皇太子'],
+                nobles: ['亲王', '公', '侯', '伯'],
+                civilOfficial: ['文官一品', '文官二品', '文官三品', '文官四品', '文官五品', '文官六品', '文官七品', '文官八品', '文官九品'],
+                militaryOfficial: ['武官一品', '武官二品', '武官三品', '武官四品', '武官五品', '武官六品', '武官七品', '武官八品', '武官九品'],
+                lady: ['命妇一品', '命妇二品', '命妇三品', '命妇四品', '命妇五品', '命妇六品', '命妇七品', '命妇八品', '命妇九品'],
+                commoner: ['庶民']
+            },
+            qing: {
+                emperor: ['皇帝', '皇太子'],
+                nobles: ['亲王', '郡王', '贝勒', '贝子', '公', '侯', '伯'],
+                civilOfficial: ['文官一品', '文官二品', '文官三品', '文官四品', '文官五品', '文官六品', '文官七品', '文官八品', '文官九品'],
+                militaryOfficial: ['武官一品', '武官二品', '武官三品', '武官四品', '武官五品', '武官六品', '武官七品', '武官八品', '武官九品'],
+                lady: ['命妇'],
+                commoner: ['庶民']
+            }
+        };
+
+        // ==================== 模拟服饰数据（正式使用时由Coze API提供） ====================
+        // 实际项目中，这部分数据应该从Coze API获取
+        const COSTUME_SIMULATIONS = {
+            ming: {
+                '皇帝': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '皇帝', '#8B0000')),
+                '皇太子': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '皇太子', '#6B0000')),
+                '亲王': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '亲王', '#5C0A0A')),
+                '公': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '公爵', '#4A0000')),
+                '侯': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '侯爵', '#3D0000')),
+                '伯': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '伯爵', '#300000')),
+                '文官一品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '文官', '#1E3A5F')),
+                '文官二品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '文官', '#1E4A5F')),
+                '文官三品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '文官', '#2E5A6F')),
+                '武官一品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '武官', '#8B0000')),
+                '武官二品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '武官', '#7B1000')),
+                '武官三品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '武官', '#6B2000')),
+                '命妇一品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '命妇', '#722F37')),
+                '庶民': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('明', '庶民', '#4A4A4A'))
+            },
+            qing: {
+                '皇帝': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '皇帝', '#FFD700')),
+                '皇太子': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '皇太子', '#FFC000')),
+                '亲王': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '亲王', '#E6B800')),
+                '郡王': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '郡王', '#CCA300')),
+                '贝勒': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '贝勒', '#B39000')),
+                '贝子': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '贝子', '#997D00')),
+                '公': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '公爵', '#8B0000')),
+                '侯': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '侯爵', '#7B0000')),
+                '伯': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '伯爵', '#6B0000')),
+                '文官一品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '文官', '#1E3A5F')),
+                '文官二品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '文官', '#1E4A5F')),
+                '文官三品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '文官', '#2E5A6F')),
+                '武官一品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '武官', '#228B22')),
+                '武官二品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '武官', '#2E8B2E')),
+                '武官三品': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '武官', '#3E9B3E')),
+                '命妇': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '命妇', '#8B4513')),
+                '庶民': 'data:image/svg+xml,' + encodeURIComponent(createCostumeSVG('清', '庶民', '#4A4A4A'))
+            }
+        };
+
+        /**
+         * 创建服饰SVG模拟图
+         * @param {string} dynasty - 朝代
+         * @param {string} type - 身份类型
+         * @param {string} color - 主色
+         */
+        function createCostumeSVG(dynasty, type, color) {
+            return `
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300" width="200" height="300">
+                    <defs>
+                        <linearGradient id="robeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:${color};stop-opacity:0.9"/>
+                            <stop offset="50%" style="stop-color:${color};stop-opacity:1"/>
+                            <stop offset="100%" style="stop-color:${color};stop-opacity:0.8"/>
+                        </linearGradient>
+                        <pattern id="pattern${type}" patternUnits="userSpaceOnUse" width="10" height="10">
+                            <rect width="10" height="10" fill="${color}"/>
+                            <circle cx="5" cy="5" r="1" fill="#D4AF37" opacity="0.5"/>
+                        </pattern>
+                    </defs>
+                    <!-- 主体长袍 -->
+                    <path d="M60 80 L50 280 L150 280 L140 80 Q100 70 60 80" fill="url(#robeGrad)" stroke="#D4AF37" stroke-width="2"/>
+                    <!-- 云纹装饰 -->
+                    <path d="M70 120 Q80 110 90 120 Q100 130 110 120 Q120 110 130 120" fill="none" stroke="#D4AF37" stroke-width="2" opacity="0.7"/>
+                    <path d="M65 160 Q75 150 85 160 Q95 170 105 160 Q115 150 125 160 Q135 150 140 160" fill="none" stroke="#D4AF37" stroke-width="2" opacity="0.7"/>
+                    <path d="M60 200 Q70 190 80 200 Q90 210 100 200 Q110 190 120 200 Q130 210 140 200" fill="none" stroke="#D4AF37" stroke-width="2" opacity="0.7"/>
+                    <!-- 领口 -->
+                    <path d="M75 80 Q100 95 125 80" fill="none" stroke="#D4AF37" stroke-width="3"/>
+                    <!-- 补子图案 -->
+                    <rect x="80" y="95" width="40" height="35" rx="3" fill="#F5DEB3" stroke="#D4AF37" stroke-width="1"/>
+                    <text x="100" y="118" font-size="12" fill="#8B0000" text-anchor="middle" font-family="serif">${type}</text>
+                    <!-- 袖口装饰 -->
+                    <path d="M50 130 L60 80 L60 130 Z" fill="url(#robeGrad)" stroke="#D4AF37" stroke-width="1"/>
+                    <path d="M140 130 L150 80 L150 130 Z" fill="url(#robeGrad)" stroke="#D4AF37" stroke-width="1"/>
+                    <!-- 腰带 -->
+                    <rect x="55" y="85" width="90" height="8" fill="#D4AF37"/>
+                    <!-- 玉佩 -->
+                    <circle cx="100" cy="93" r="5" fill="#F5DEB3" stroke="#8B4513" stroke-width="1"/>
+                </svg>
+            `;
+        }
+
+        // ==================== DOM元素 ====================
+        const elements = {
+            video: document.getElementById('videoElement'),
+            canvas: document.getElementById('canvasElement'),
+            segVideo: document.getElementById('segmentationVideo'),
+            loadingOverlay: document.getElementById('loadingOverlay'),
+            loadingText: document.getElementById('loadingText'),
+            dynastyBadge: document.getElementById('dynastyBadge'),
+            identityScroll: document.getElementById('identityScroll'),
+            captureBtn: document.getElementById('captureBtn'),
+            resultOverlay: document.getElementById('resultOverlay'),
+            resultImage: document.getElementById('resultImage'),
+            saveBtn: document.getElementById('saveBtn'),
+            retryBtn: document.getElementById('retryBtn'),
+            hintText: document.getElementById('hintText'),
+            errorToast: document.getElementById('errorToast'),
+            dynastyTabs: document.querySelectorAll('.dynasty-tab')
+        };
+
+        const ctx = elements.canvas.getContext('2d', { willReadFrequently: true });
+
+        // ==================== 工具函数 ====================
+
+        /**
+         * 显示错误提示
+         */
+        function showError(message, duration = 3000) {
+            elements.errorToast.textContent = message;
+            elements.errorToast.classList.add('show');
+            setTimeout(() => {
+                elements.errorToast.classList.remove('show');
+            }, duration);
+        }
+
+        /**
+         * 更新加载状态
+         */
+        function setLoading(text, show = true) {
+            elements.loadingText.textContent = text;
+            if (show) {
+                elements.loadingOverlay.classList.remove('hidden');
+            } else {
+                elements.loadingOverlay.classList.add('hidden');
+            }
+        }
+
+        /**
+         * 解析URL参数
+         */
+        function getUrlParams() {
+            const params = new URLSearchParams(window.location.search);
+            return {
+                dynasty: params.get('dynasty') || 'ming'
+            };
+        }
+
+        /**
+         * 加载服饰图片（模拟）
+         * 正式使用时，这里应该调用Coze API获取真实的服饰图片URL
+         */
+        async function loadCostume(identity) {
+            setLoading('正在加载服饰...');
+            
+            // 【Coze API调用示例 - 正式使用时取消注释并替换配置】
+            /*
+            try {
+                const response = await fetch(CONFIG.COZE_API.ENDPOINT, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${CONFIG.COZE_API.API_TOKEN}`
+                    },
+                    body: JSON.stringify({
+                        bot_id: CONFIG.COZE_API.BOT_ID,
+                        parameters: {
+                            dynasty: state.currentDynasty,
+                            identity: identity
+                        }
+                    })
+                });
+                
+                const data = await response.json();
+                if (data.code === 0 && data.data) {
+                    state.selectedCostume = data.data.costume_url;
+                } else {
+                    throw new Error(data.msg || 'API调用失败');
+                }
+            } catch (error) {
+                console.error('Coze API调用失败，使用模拟数据:', error);
+                state.selectedCostume = getCostumeSimulation(identity);
+            }
+            */
+
+            // 模拟加载延迟
+            await new Promise(resolve => setTimeout(resolve, 500));
+            
+            // 使用模拟数据
+            state.selectedCostume = getCostumeSimulation(identity);
+            state.selectedIdentity = identity;
+            
+            setLoading('', false);
+            elements.hintText.textContent = '请站到镜头前，点击拍照';
+        }
+
+        /**
+         * 获取模拟服饰数据
+         */
+        function getCostumeSimulation(identity) {
+            const dynastyData = COSTUME_SIMULATIONS[state.currentDynasty];
+            
+            // 精确匹配
+            if (dynastyData[identity]) {
+                return dynastyData[identity];
+            }
+            
+            // 前缀匹配（如"文官一品"匹配"文官一品"）
+            for (const key of Object.keys(dynastyData)) {
+                if (identity.startsWith(key.replace(/[一二三四五六七八九]/g, ''))) {
+                    return dynastyData[key];
+                }
+            }
+            
+            // 返回默认服饰
+            return dynastyData['庶民'];
+        }
+
+        // ==================== 身份选择器渲染 ====================
+
+        /**
+         * 渲染身份选择器
+         */
+        function renderIdentitySelector() {
+            const data = IDENTITY_DATA[state.currentDynasty];
+            const categoryNames = {
+                emperor: '皇室',
+                nobles: '贵族',
+                civilOfficial: '文官',
+                militaryOfficial: '武官',
+                lady: '命妇',
+                commoner: '平民'
+            };
+
+            let html = '';
+
+            for (const [category, identities] of Object.entries(data)) {
+                html += `
+                    <div class="identity-category">
+                        <div class="category-title">${categoryNames[category] || category}</div>
+                        <div class="identity-items">
+                            ${identities.map(id => `
+                                <button class="identity-item ${state.selectedIdentity === id ? 'selected' : ''}" 
+                                        data-identity="${id}">
+                                    ${id}
+                                </button>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            elements.identityScroll.innerHTML = html;
+
+            // 绑定点击事件
+            elements.identityScroll.querySelectorAll('.identity-item').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const identity = btn.dataset.identity;
+                    selectIdentity(identity);
+                });
+            });
+        }
+
+        /**
+         * 选择身份
+         */
+        async function selectIdentity(identity) {
+            // 更新UI
+            elements.identityScroll.querySelectorAll('.identity-item').forEach(btn => {
+                btn.classList.toggle('selected', btn.dataset.identity === identity);
+            });
+
+            // 加载对应服饰
+            await loadCostume(identity);
+        }
+
+        // ==================== 朝代切换 ====================
+
+        /**
+         * 切换朝代
+         */
+        async function switchDynasty(dynasty) {
+            if (state.currentDynasty === dynasty) return;
+            
+            state.currentDynasty = dynasty;
+            state.selectedIdentity = null;
+            state.selectedCostume = null;
+
+            // 更新UI
+            elements.dynastyBadge.textContent = dynasty === 'ming' ? '明代展厅' : '清代展厅';
+            elements.dynastyTabs.forEach(tab => {
+                tab.classList.toggle('active', tab.dataset.dynasty === dynasty);
+            });
+            elements.hintText.textContent = '请先选择身份品级';
+
+            // 重新渲染选择器
+            renderIdentitySelector();
+        }
+
+        // ==================== 摄像头处理 ====================
+
+        /**
+         * 初始化摄像头
+         */
+        async function initCamera() {
+            setLoading('正在请求摄像头权限...');
+
+            try {
+                // 请求后置摄像头
+                const constraints = {
+                    video: {
+                        facingMode: 'environment',  // 后置摄像头
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                };
+
+                state.cameraStream = await navigator.mediaDevices.getUserMedia(constraints);
+                elements.video.srcObject = state.cameraStream;
+                elements.segVideo.srcObject = state.cameraStream;
+
+                // 等待视频元数据加载
+                await new Promise((resolve, reject) => {
+                    elements.video.onloadedmetadata = resolve;
+                    elements.video.onerror = reject;
+                });
+
+                // 设置canvas尺寸
+                elements.canvas.width = elements.video.videoWidth;
+                elements.canvas.height = elements.video.videoHeight;
+
+                setLoading('', false);
+
+                // 初始化MediaPipe
+                await initMediaPipe();
+
+                // 开始渲染循环
+                startRenderLoop();
+
+            } catch (error) {
+                console.error('摄像头初始化失败:', error);
+                handleCameraError(error);
+            }
+        }
+
+        /**
+         * 处理摄像头错误
+         */
+        function handleCameraError(error) {
+            let message = '摄像头初始化失败';
+            
+            if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+                message = '请允许访问摄像头权限';
+            } else if (error.name === 'NotFoundError' || error.name === 'DevicesNotFoundError') {
+                message = '未找到可用摄像头';
+            } else if (error.name === 'NotReadableError' || error.name === 'TrackStartError') {
+                message = '摄像头被其他应用占用';
+            }
+
+            showError(message);
+            setLoading(message, false);
+        }
+
+        /**
+         * 初始化MediaPipe人体分割
+         */
+        async function initMediaPipe() {
+            setLoading('正在初始化人体分割...');
+
+            state.segmentation = new SelfieSegmentation({
+                locateFile: (file) => {
+                    return `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`;
+                }
+            });
+
+            state.segmentation.setOptions({
+                modelSelection: CONFIG.MEDIAPIPE.modelSelection,
+                selfieMode: CONFIG.MEDIAPIPE.selfieMode
+            });
+
+            state.segmentation.onResults(onSegmentationResults);
+
+            await state.segmentation.initialize();
+        }
+
+        /**
+         * MediaPipe分割结果回调
+         */
+        function onSegmentationResults(results) {
+            // 保存蒙版供后续处理
+            state.lastMask = results;
+        }
+
+        /**
+         * 开始渲染循环
+         */
+        function startRenderLoop() {
+            const render = async () => {
+                if (!state.cameraStream) return;
+
+                // 绘制摄像头画面到canvas（镜像）
+                ctx.save();
+                ctx.scale(-1, 1);
+                ctx.drawImage(elements.video, -elements.canvas.width, 0, elements.canvas.width, elements.canvas.height);
+                ctx.restore();
+
+                // 处理分割
+                if (state.selectedCostume && !state.isProcessing) {
+                    try {
+                        await state.segmentation.send({ image: elements.video });
+                        
+                        if (state.lastMask && state.lastMask.segmentationMask) {
+                            await applyCostume(state.lastMask);
+                        }
+                    } catch (error) {
+                        console.error('分割处理错误:', error);
+                    }
+                }
+
+                state.animationFrameId = requestAnimationFrame(render);
+            };
+
+            render();
+        }
+
+        /**
+         * 应用服饰到画面
+         */
+        async function applyCostume(segmentationResults) {
+            if (!segmentationResults.segmentationMask) return;
+
+            const mask = segmentationResults.segmentationMask;
+            const maskCanvas = document.createElement('canvas');
+            maskCanvas.width = mask.width;
+            maskCanvas.height = mask.height;
+            const maskCtx = maskCanvas.getContext('2d');
+            
+            // 绘制蒙版
+            maskCtx.drawImage(mask, 0, 0);
+            const maskData = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height);
+
+            // 计算人体区域外接矩形
+            const bodyRect = calculateBodyRect(maskData, maskCanvas.width, maskCanvas.height);
+            
+            if (!bodyRect || bodyRect.width < 50 || bodyRect.height < 100) {
+                return; // 人体区域太小，跳过
+            }
+
+            // 加载服饰图片
+            const costumeImg = new Image();
+            costumeImg.crossOrigin = 'anonymous';
+            
+            await new Promise((resolve, reject) => {
+                costumeImg.onload = resolve;
+                costumeImg.onerror = reject;
+                costumeImg.src = state.selectedCostume;
+            });
+
+            // 计算缩放和位置
+            const scale = Math.min(
+                bodyRect.width / costumeImg.width,
+                bodyRect.height / costumeImg.height
+            ) * 1.1;
+
+            const scaledWidth = costumeImg.width * scale;
+            const scaledHeight = costumeImg.height * scale;
+            const x = elements.canvas.width - bodyRect.centerX - scaledWidth / 2;  // 镜像修正
+            const y = bodyRect.y;
+
+            // 头部排除区域（不覆盖）
+            const headExcludeHeight = bodyRect.height / CONFIG.HEAD_EXCLUDE_RATIO;
+
+            // 创建服饰canvas
+            const costumeCanvas = document.createElement('canvas');
+            costumeCanvas.width = elements.canvas.width;
+            costumeCanvas.height = elements.canvas.height;
+            const costumeCtx = costumeCanvas.getContext('2d');
+            
+            // 缩放服饰图片
+            costumeCtx.drawImage(costumeImg, x, y, scaledWidth, scaledHeight);
+
+            // 合成：只在人体蒙版区域显示服饰
+            ctx.save();
+            
+            // 镜像翻转canvas以匹配视频
+            ctx.translate(elements.canvas.width, 0);
+            ctx.scale(-1, 1);
+
+            // 获取当前canvas的镜像版本
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = elements.canvas.width;
+            tempCanvas.height = elements.canvas.height;
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCtx.translate(elements.canvas.width, 0);
+            tempCtx.scale(-1, 1);
+            tempCtx.drawImage(elements.canvas, 0, 0);
+
+            // 清除并重新绘制
+            ctx.clearRect(0, 0, elements.canvas.width, elements.canvas.height);
+            ctx.drawImage(tempCanvas, 0, 0);
+
+            // 应用服饰（带蒙版）
+            ctx.globalCompositeOperation = 'source-over';
+            
+            // 遍历蒙版像素
+            const srcData = ctx.getImageData(0, 0, elements.canvas.width, elements.canvas.height);
+            const costumeData = costumeCtx.getImageData(0, 0, costumeCanvas.width, costumeCanvas.height);
+            
+            // 计算缩放比例
+            const maskScaleX = maskCanvas.width / elements.canvas.width;
+            const maskScaleY = maskCanvas.height / elements.canvas.height;
+
+            for (let py = 0; py < elements.canvas.height; py++) {
+                for (let px = 0; px < elements.canvas.width; px++) {
+                    // 镜像坐标
+                    const mirX = elements.canvas.width - 1 - px;
+                    const mirY = py;
+                    
+                    // 对应蒙版坐标
+                    const maskX = Math.floor(mirX * maskScaleX);
+                    const maskY = Math.floor(py * maskScaleY);
+                    
+                    if (maskX >= 0 && maskX < maskCanvas.width && maskY >= 0 && maskY < maskCanvas.height) {
+                        const maskIdx = (maskY * maskCanvas.width + maskX) * 4;
+                        const maskValue = maskData.data[maskIdx] / 255; // 0-1
+
+                        // 头部区域排除
+                        const relativeY = py - bodyRect.y;
+                        if (relativeY < headExcludeHeight && maskValue > 0.5) {
+                            continue; // 跳过头部区域
+                        }
+
+                        // 人体区域内，叠加服饰
+                        if (maskValue > 0.5) {
+                            const srcIdx = (py * elements.canvas.width + px) * 4;
+                            const costumeIdx = (py * costumeCanvas.width + px) * 4;
+
+                            // 服饰透明度混合
+                            const alpha = 0.85;
+                            srcData.data[srcIdx] = srcData.data[srcIdx] * (1 - alpha) + costumeData.data[costumeIdx] * alpha;
+                            srcData.data[srcIdx + 1] = srcData.data[srcIdx + 1] * (1 - alpha) + costumeData.data[costumeIdx + 1] * alpha;
+                            srcData.data[srcIdx + 2] = srcData.data[srcIdx + 2] * (1 - alpha) + costumeData.data[costumeIdx + 2] * alpha;
+                        }
+                    }
+                }
+            }
+
+            ctx.putImageData(srcData, 0, 0);
+            ctx.restore();
+        }
+
+        /**
+         * 计算人体区域外接矩形
+         */
+        function calculateBodyRect(maskData, width, height) {
+            let minX = width, maxX = 0;
+            let minY = height, maxY = 0;
+            let pixelCount = 0;
+
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const idx = (y * width + x) * 4;
+                    const value = maskData.data[idx] / 255;
+
+                    if (value > 0.5) {
+                        minX = Math.min(minX, x);
+                        maxX = Math.max(maxX, x);
+                        minY = Math.min(minY, y);
+                        maxY = Math.max(maxY, y);
+                        pixelCount++;
+                    }
+                }
+            }
+
+            if (pixelCount < 100) return null;
+
+            // 镜像修正
+            const centerX = width - (minX + maxX) / 2;
+
+            return {
+                x: minX,
+                y: minY,
+                width: maxX - minX,
+                height: maxY - minY,
+                centerX: centerX
+            };
+        }
+
+        // ==================== 拍照功能 ====================
+
+        /**
+         * 拍照并保存
+         */
+        function capturePhoto() {
+            if (!state.selectedCostume) {
+                showError('请先选择身份品级');
+                return;
+            }
+
+            if (state.isProcessing) return;
+            state.isProcessing = true;
+
+            // 截取canvas画面
+            const dataURL = elements.canvas.toDataURL('image/png', 1.0);
+            
+            // 显示结果
+            elements.resultImage.src = dataURL;
+            elements.resultOverlay.classList.add('show');
+
+            state.isProcessing = false;
+        }
+
+        /**
+         * 保存照片
+         */
+        function savePhoto() {
+            const dataURL = elements.resultImage.src;
+            
+            // 创建下载链接
+            const link = document.createElement('a');
+            link.download = `AR换装_${state.currentDynasty === 'ming' ? '明' : '清'}代_${state.selectedIdentity}_${Date.now()}.png`;
+            link.href = dataURL;
+            link.click();
+
+            showError('照片已保存', 2000);
+        }
+
+        /**
+         * 重新拍照
+         */
+        function retryPhoto() {
+            elements.resultOverlay.classList.remove('show');
+        }
+
+        // ==================== 事件绑定 ====================
+
+        /**
+         * 绑定所有事件
+         */
+        function bindEvents() {
+            // 朝代切换
+            elements.dynastyTabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    switchDynasty(tab.dataset.dynasty);
+                });
+            });
+
+            // 拍照按钮
+            elements.captureBtn.addEventListener('click', capturePhoto);
+
+            // 保存按钮
+            elements.saveBtn.addEventListener('click', savePhoto);
+
+            // 重拍按钮
+            elements.retryBtn.addEventListener('click', retryPhoto);
+
+            // 阻止默认触摸行为
+            document.addEventListener('touchmove', (e) => {
+                if (e.target.closest('.control-panel')) {
+                    e.stopPropagation();
+                }
+            }, { passive: false });
+        }
+
+        // ==================== 初始化 ====================
+
+        /**
+         * 应用入口
+         */
+        async function init() {
+            // 解析URL参数
+            const params = getUrlParams();
+            
+            // 设置初始朝代
+            if (params.dynasty && IDENTITY_DATA[params.dynasty]) {
+                state.currentDynasty = params.dynasty;
+                elements.dynastyBadge.textContent = params.dynasty === 'ming' ? '明代展厅' : '清代展厅';
+                elements.dynastyTabs.forEach(tab => {
+                    tab.classList.toggle('active', tab.dataset.dynasty === params.dynasty);
+                });
+            }
+
+            // 渲染身份选择器
+            renderIdentitySelector();
+
+            // 绑定事件
+            bindEvents();
+
+            // 初始化摄像头
+            await initCamera();
+        }
+
+        // 页面加载完成后启动
+        window.addEventListener('DOMContentLoaded', init);
+
+        // 页面卸载时清理
+        window.addEventListener('beforeunload', () => {
+            if (state.cameraStream) {
+                state.cameraStream.getTracks().forEach(track => track.stop());
+            }
+            if (state.animationFrameId) {
+                cancelAnimationFrame(state.animationFrameId);
+            }
+        });
+
+        /**
+         * =====================================================
+         * Coze API对接说明
+         * =====================================================
+         * 
+         * 1. 配置BOT_ID和API_TOKEN：
+         *    编辑 CONFIG.COZE_API 对象中的 BOT_ID 和 API_TOKEN
+         * 
+         * 2. Coze工作流应返回：
+         *    {
+         *      "costume_url": "https://xxx.com/costume.png",
+         *      "costume_data": {...}  // 可选的额外数据
+         *    }
+         * 
+         * 3. API调用示例（已在上方loadCostume函数中注释）
+         * 
+         * 4. 确保Coze工作流：
+         *    - 接受 dynasty 和 identity 参数
+         *    - 返回服饰图片URL
+         *    - 处理异常情况并返回友好错误信息
+         */
+    </script>
+</body>
+</html>
